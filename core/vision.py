@@ -195,6 +195,8 @@ class Vision:
         self._world_prompts: dict[str, str] = {}   # prompt text -> "fan" | "light"
         self._last_world = 0.0
         self._last_glow = 0.0
+        self._last_analysis = 0.0
+        self.paused = False                       # True = webcam released (e.g. for a video call)
         self._world_result: tuple[float, list] | None = None   # (time, candidates) from the fan/light finder thread
         self._world_used = 0.0
         self._exposure: int | None = None          # current manual exposure (None = camera auto)
@@ -271,6 +273,16 @@ class Vision:
         cap = None
         try:
             while not self._stop.is_set():
+                if self.paused:                       # camera switched off from the dashboard: free the webcam
+                    if cap is not None:
+                        cap.release()
+                        cap = None
+                        log.info("Camera paused (webcam released)")
+                    self._raw = None
+                    with self._lock:
+                        self.result = VisionResult(ok=False, error="Camera is switched off", ts=time.time())
+                    self._stop.wait(0.3)
+                    continue
                 if cap is None or not cap.isOpened():
                     cap = self._open_camera(cv2)
                     if cap is None:
@@ -287,7 +299,12 @@ class Vision:
                     continue
                 self._raw = frame
                 self._exposure_control(cap, cv2, frame, time.time())
-                self.tracker.update_frame(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), time.time())
+                now = time.time()
+                # fan / light analysis 10x a second is plenty (decisions use ~2 s of video); doing it on every
+                # frame starved the video and the GPU threads of CPU
+                if now - self._last_analysis >= 1.0 / self.cfg.get("analysis_hz", 10):
+                    self._last_analysis = now
+                    self.tracker.update_frame(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), now)
                 self._publish(frame.copy(), cv2)      # live video at camera speed, independent of YOLO speed
         finally:
             if cap is not None:

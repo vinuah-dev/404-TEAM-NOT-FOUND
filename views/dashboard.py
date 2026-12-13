@@ -30,6 +30,15 @@ with st.sidebar:
         eng.set_manual_override(ovr)
 
     st.markdown("### Camera")
+    if hasattr(eng.vision, "paused"):
+        # the camera is shared by every open dashboard tab: show its real state, change it only when clicked here
+        st.session_state["cam_on"] = not eng.vision.paused
+
+        def _toggle_camera() -> None:
+            eng.vision.paused = not st.session_state["cam_on"]
+
+        st.toggle("Camera on", key="cam_on", on_change=_toggle_camera,
+                  help="Switch off to free the webcam for a video call (Meet, Zoom). Switch on to resume.")
     v = cfg["vision"]
     mode = st.segmented_control("Source", ["Webcam", "Simulated"], default="Simulated" if v.get("simulate") else "Webcam")
     cur_src = int(v["source"]) if str(v.get("source", 0)).isdigit() else 0
@@ -79,12 +88,12 @@ with st.sidebar:
 
 
 # ------------------------------------------------------------------ header + live status
-@st.fragment(run_every=1)
+@st.fragment(run_every=2)
 def header_and_status() -> None:
     s = eng.snapshot()
     vis = eng.vision.snapshot()
     sim_cam = cfg["vision"].get("simulate")
-    cam_pill = (pill("Camera simulated", "gray") if sim_cam else pill("Camera live", "green") if vis.ok
+    cam_pill = (pill("Camera off", "gray") if getattr(eng.vision, "paused", False) else pill("Camera simulated", "gray") if sim_cam else pill("Camera live", "green") if vis.ok
                 else pill("Camera starting" if getattr(eng.vision, "loading", False) else "Camera error",
                           "amber" if getattr(eng.vision, "loading", False) else "red"))
     esp_pill = (pill("Controller simulated", "gray") if s["simulated_esp"] else
@@ -136,7 +145,7 @@ def video_fallback() -> None:
         st.info(vis.error or "Waiting for camera")
 
 
-@st.fragment(run_every=1)
+@st.fragment(run_every=2)
 def detections() -> None:
     vis = eng.vision.snapshot()
     rows = []
@@ -184,7 +193,7 @@ with right:
 tab_temp, tab_ctrl, tab_cal, tab_set = st.tabs(["Temperature and AC", "Appliances", "Calibration", "Settings"])
 
 
-@st.fragment(run_every=2)
+@st.fragment(run_every=5)
 def temperature_tab() -> None:
     s = eng.snapshot()
     acm, ac = s["acmon"], s["ac"]
@@ -244,7 +253,7 @@ def temperature_tab() -> None:
             unsafe_allow_html=True)
 
 
-@st.fragment(run_every=1)
+@st.fragment(run_every=3)
 def appliances_tab() -> None:
     s = eng.snapshot()
     cols = st.columns(len(eng.relay_cfg))

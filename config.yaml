@@ -47,11 +47,13 @@ vision:
     ignore_light_inside_fan: true
     unlit_lamp_is_fan: true    # a hanging "lamp" that does not glow = a spinning fan's housing (blades blurred away)
     drop_unlit_lamps: true     # an unlit 'lamp' guess that isn't a hanging fixture is ignored (lit lights are found by glow)
+    only_zone_lights: false    # true = only saved light zones count (needs a fixed camera)
     glow_lights: true          # find LIT lights by brightness (the model can't see a lit panel, it's just glare)
     glow_region_top: 0.9       # only look for lights in the top 90 % of the picture (camera may sit low)
     glow_min_level: 215        # brightness 0-255 a light must reach ...
     glow_min_lift: 35          # ... and how much brighter than its surroundings
     glow_min_area: 12          # smallest light in pixels (far-away ceiling lights are small)
+    glow_max_frac: 0.05        # biggest light: 5 % of the picture (a tube light close by); windows are bigger
     world_imgsz: 960           # fan/light finder picture size: small far fans need 960 (320 finds none)
     interval_s: 1.0            # how often the fan/light finder runs (GPU: ~90 ms per run)
     fan_motion_ratio: 0.08     # fan is ON if more than 8% of its box pixels changed vs ~0.4 s earlier

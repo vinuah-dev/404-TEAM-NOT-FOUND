@@ -143,6 +143,7 @@ class ApplianceTracker:
         self.glow_ttl_s = c.get("glow_ttl_s", 30)                   # a light that went dark stays listed as OFF this long
         self.occluders: list = []                                   # person boxes: lights behind them cannot be judged
         self.drop_unlit_lamps = c.get("drop_unlit_lamps", True)
+        self.only_zone_lights = c.get("only_zone_lights", False)
         self.glow_cfg = c
         self.glow_min_area = c.get("glow_min_area", 20)
         self._glow: np.ndarray | None = None                       # glow map of the latest frame
@@ -263,6 +264,8 @@ class ApplianceTracker:
                         continue        # an unlit "lamp" can't be told from clutter; lights are found by their glow
                 fixed.append((cls, conf, box, src))
             active_dets = fixed
+            if self.only_zone_lights:            # lights are judged only in their saved zones (no window glare etc.)
+                active_dets = [d for d in active_dets if d[0] != "light"]
             # a lit light found by its glow and the model's "lamp" box on the same spot are one light: keep the glow one
             glows = [d[2] for d in active_dets if d[3] == "glow"] + [t.bbox for t in self.tracks if t.cls == "light" and t.ttl]
             near = lambda a, b: max(iou(a, b), inside(a, b), inside(b, a)) >= 0.4
@@ -308,6 +311,9 @@ class ApplianceTracker:
                 if t.cls == "light" and any(k.cls == "light" and (near(t.bbox, k.bbox) or (t.ttl and k.ttl and
                         _dist(t.bbox, k.bbox) < self._glow_reach(t.bbox, k.bbox))) for k in kept):
                     continue
+                if t.cls == "fan" and any(k.cls == "fan" and max(iou(t.bbox, k.bbox), inside(t.bbox, k.bbox),
+                                                                 inside(k.bbox, t.bbox)) >= 0.5 for k in kept):
+                    continue                     # the same fan found by more than one prompt / box
                 kept.append(t)
             self.tracks = kept
 
@@ -375,7 +381,9 @@ class ApplianceTracker:
         d = thumb - self._thumb[1]
         d -= int(np.median(d))
         self._thumb = (now, thumb)
-        return float((np.abs(d) > 25).mean()) > self.camera_move_ratio
+        # a big change only counts as camera movement when the whole picture also slid (phase correlation saw a
+        # shift just now); a person moving close to the lens changes a lot of pixels but does not slide the picture
+        return float((np.abs(d) > 25).mean()) > self.camera_move_ratio and now - self._cam_moving_at < 1.0
 
     def _follow_camera(self, gray: np.ndarray, now: float) -> None:
         """Measure how far the whole picture slid since the last frame (camera tilted / laptop nudged) and move
@@ -398,7 +406,7 @@ class ApplianceTracker:
         if self._hann is None:
             self._hann = cv2.createHanningWindow((160, 120), cv2.CV_32F)
         (dx, dy), resp = cv2.phaseCorrelate(prev, small, self._hann)
-        if (resp >= 0.2 and max(abs(dx), abs(dy)) >= 0.3) or max(abs(dx), abs(dy)) > 40:
+        if (resp >= 0.3 and max(abs(dx), abs(dy)) >= 0.6) or max(abs(dx), abs(dy)) > 40:   # >= ~2.5 px: real movement, not noise
             self._cam_moving_at = now                 # the whole picture is moving: no fan motion can be judged
         if resp < 0.2 or (abs(dx) < 0.3 and abs(dy) < 0.3) or max(abs(dx), abs(dy)) > 40:
             return                                    # no clear global shift (people moving, noise, or a jump)
